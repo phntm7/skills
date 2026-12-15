@@ -1,191 +1,100 @@
-# Agent History And Memory Locations
+# Agent history locations
 
-Last verified: 2026-05-25.
+Last verified: 2026-12-15 on macOS (Claude Code 2.1.346, codex-cli 0.177.4,
+opencode v2.5.1, Antigravity CLI `agy` 1.5.27). Storage formats change
+between releases; if a path or column is missing, look around the same
+home directory and note the change in the report.
 
-Use these as known or suspect paths. Verify what exists locally before
-assuming any source is available. Treat absences as data — note them in the
-final report rather than failing.
+Open live SQLite stores read-only (`sqlite3 -readonly <db>`), because the
+agents may be writing to them. If that fails with "unable to open database
+file", use `sqlite3 "file:<db>?immutable=1"`.
 
-Each agent block includes a **Provenance** line summarizing where the paths
-come from and how confident they are. Re-verify before relying on any path
-when the verification date is stale or the agent has shipped a major release
-since.
-
-## Codex
-
-Provenance: high confidence. Sourced from public Codex docs and the
-`$CODEX_HOME` layout used by current Codex CLI releases. Verified 2026-05-25.
-
-**Primary home**
-
-- `$CODEX_HOME`, default `~/.codex`
-- Windows: `%USERPROFILE%\.codex`, `%APPDATA%\codex`
-
-**Session/history candidates**
-
-- `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*.jsonl`
-- `$CODEX_HOME/archived_sessions/**/rollout-*.jsonl`
-- `$CODEX_HOME/session_index.jsonl`
-- `$CODEX_HOME/history.jsonl`
-- `$CODEX_HOME/state_*.sqlite`
-
-**Expected structure**
-
-- Rollout/session files are JSONL.
-- Look for session id, timestamp, `cwd`, source, model, user messages,
-  assistant summaries, tool calls/results, compaction summaries, final
-  summaries.
-- For project scope, filter by cwd/workspace/root/repo evidence.
-
-**Memory and instructions**
-
-- `$CODEX_HOME/memories/`
-- `$CODEX_HOME/config.toml`, especially `[features].memories`,
-  `memories.use_memories`, `memories.generate_memories`
-- `$CODEX_HOME/AGENTS.override.md`
-- `$CODEX_HOME/AGENTS.md`
-- project `AGENTS.override.md`
-- project `AGENTS.md`
-- fallback instruction filenames configured in
-  `project_doc_fallback_filenames`
+Start from the index (titles, cwd, first prompt, dates) and open individual
+transcripts only to confirm a candidate.
 
 ## Claude Code
 
-Provenance: high confidence. Sourced from public Claude Code docs (memory
-scopes, project history under `~/.claude/projects/`). Verified 2026-05-25.
+- **Sessions**: `~/.claude/projects/<encoded-cwd>/<session-id>.jsonl`.
+  `<encoded-cwd>` is the absolute cwd with `/` and `.` replaced by `-`
+  (worktrees get their own folder, e.g. `-Users-me--t3-worktrees-<repo>-...`).
+  Subagent transcripts: `<session-id>/subagents/*.jsonl`.
+- **Record shape**: one JSON object per line; `type` is `user`,
+  `assistant`, `attachment`, `custom-title`, `last-prompt`, etc. Useful
+  fields: `cwd`, `gitBranch`, `sessionId`, `timestamp`, `isSidechain`,
+  `message.content`. Compaction: `subtype: "compact_boundary"` and the
+  following `isCompactSummary: true` record.
+- **Prompt index**: `~/.claude/history.jsonl`, keys `display`,
+  `timestamp`, `project`, `sessionId`. Fastest way to list user prompts by
+  project.
+- **Memory and instructions**: `~/.claude/CLAUDE.md`, `~/.claude/rules/`,
+  auto memory `~/.claude/projects/<encoded-cwd>/memory/`, project
+  `CLAUDE.md` / `.claude/CLAUDE.md` / `CLAUDE.local.md`.
+- **Assets**: `~/.claude/skills/`, `~/.claude/commands/`,
+  `~/.claude/agents/`, `~/.claude/plugins/`; project `.claude/`.
 
-**Primary home**
+## Codex
 
-- `~/.claude`
-- Windows: `%USERPROFILE%\.claude`
-
-**Session/history candidates**
-
-- `~/.claude/projects/<encoded-project-path>/<session-id>.jsonl`
-- `~/.claude/projects/<encoded-project-path>/<session>/tool-results/`
-- `~/.claude/history.jsonl`
-- `~/.claude/file-history/<session>/`
-- `~/.claude/tasks/`
-- `~/.claude/plans/`
-- `~/.claude/debug/`
-
-**Memory and instructions**
-
-- Enterprise memory:
-  - macOS: `/Library/Application Support/ClaudeCode/CLAUDE.md`
-  - Linux/WSL: `/etc/claude-code/CLAUDE.md`
-  - Windows: `C:\ProgramData\ClaudeCode\CLAUDE.md`
-- User memory: `~/.claude/CLAUDE.md`
-- Project memory: `./CLAUDE.md` or `./.claude/CLAUDE.md`
-- Deprecated local project memory: `./CLAUDE.local.md`
-- Auto memory: `~/.claude/projects/<project>/memory/`
-- Follow relevant `@path/to/import` references when safe.
+- **Index**: `~/.codex/state_5.sqlite` (number may change), table
+  `threads`: `cwd`, `title`, `first_user_message`, `git_origin_url`,
+  `git_branch`, `created_at`, `source`, `model`, `rollout_path`,
+  `archived`. Filter by `cwd` or `git_origin_url` for project scope.
+  `~/.codex/session_index.jsonl` (`id`, `thread_name`, `updated_at`) is a
+  lighter list.
+- **Sessions**: `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, plus
+  `~/.codex/archived_sessions/`. First line `type: "session_meta"` with
+  `payload.cwd`, `cli_version`, `source`. User prompts: `event_msg` with
+  `payload.type: "user_message"`; compaction: `"compacted"`; turn ends:
+  `"task_complete"`. `response_item` lines hold model messages and tool
+  calls.
+- **Prompt history**: `~/.codex/history.jsonl` (`session_id`, `ts`,
+  `text`).
+- **Memory and instructions**: `~/.codex/AGENTS.md`, `~/.codex/memories/`,
+  `~/.codex/config.toml`, project `AGENTS.md` / `AGENTS.override.md`.
+- **Assets**: `~/.codex/skills/`, `~/.codex/prompts/`, `~/.codex/rules/`,
+  shared `~/.agents/skills/`.
 
 ## OpenCode
 
-Provenance: medium confidence. Sourced from OpenCode docs and conventional
-XDG locations; storage layout has changed across releases. Re-verify session
-DB and storage paths before recursive reads. Verified 2026-05-25.
+- **Store**: `~/.local/share/opencode/opencode.db` (one SQLite DB for all
+  projects; large, with a live WAL). There is no `storage/` JSON tree in
+  this version.
+- **Tables**: `session_v2` (`id`, `directory`, `title`, `agent`, `model`
+  JSON, `parent_id`, `time_created` in ms, `cost`, token counts),
+  `session_message` (`session_id`, `type`, `seq`, `data` JSON),
+  `session_part` (`session_id`, `message_id`, `type` = `text` / `tool` /
+  `reasoning`, `data` JSON), `project` (`worktree`, `name`), `worktree`.
+- **Project filter**: `session_v2.directory` under the project root.
+  Example:
+  `sqlite3 -readonly ~/.local/share/opencode/opencode.db "select id, directory, title, datetime(time_created/1000,'unixepoch') from session_v2 where directory like '%/<repo>%' order by time_created desc"`.
+- **Instructions and assets**: `~/.config/opencode/AGENTS.md`,
+  `opencode.jsonc`, `commands/`, `plugins/`; project `AGENTS.md`,
+  `opencode.json(c)`, `.opencode/`. No built-in durable memory; check
+  plugins and MCP servers.
 
-**Primary locations**
+## Antigravity
 
-- `~/.config/opencode/opencode.json`
-- project `opencode.json` or `opencode.jsonc`
-- `~/.config/opencode/AGENTS.md`
-- project `AGENTS.md`
-- `~/.config/opencode/agent/`
-- `.opencode/agent/`
+Two homes: the IDE/app at `~/.gemini/antigravity/` and the CLI (`agy`) at
+`~/.gemini/antigravity-cli/`. Check both.
 
-**Session/history candidates**
-
-- `~/.local/share/opencode/`
-- Windows: `%APPDATA%\opencode\`, `%USERPROFILE%\.local\share\opencode\`
-- `~/.local/share/opencode/log/`
-- `~/.local/share/opencode/project/<project-slug>/storage/`
-- `~/.local/share/opencode/project/global/storage/`
-- `~/.local/share/opencode/opencode.db`
-- `~/.local/share/opencode/storage/session/`
-
-**Memory**
-
-- Do not assume built-in durable memory.
-- Inspect configured plugins and MCP servers.
-- Look for memory plugins or stores such as `codexfi`, `opencode-mem`,
-  `opencode-supermemory`, `memories.sh`, `mem9`, `open-mem`, or custom MCP
-  memory servers.
-
-## Factory Droid
-
-Provenance: low-to-medium confidence. Paths inferred from Factory's public
-documentation and community-reported layouts (droids, skills, commands, MCP
-config). Session export and history paths vary by Factory version and
-installed integrations (SpecStory, Entire). Verify locally before reading.
-Verified 2026-05-25.
-
-**Primary locations**
-
-- `~/.factory/`
-- project `.factory/`
-- `~/.factory/mcp.json`
-- `.factory/mcp.json`
-- `~/.factory/droids/`
-- `.factory/droids/`
-- `~/.factory/skills/`
-- `.factory/skills/`
-- `~/.factory/commands/`
-- `.factory/commands/`
-
-**Session/history candidates**
-
-- `~/.factory/sessions/`
-- `~/.factory/sessions/<repo>/`
-- paths referenced by Factory settings, SpecStory, Entire, or session export
-  tools
-
-**Memory and instructions**
-
-- project `AGENTS.md`
-- `~/.factory/AGENTS.md`
-- `.factory/config.json`
-- `.factory/settings.json`
-- `~/.factory/settings.json`
-- MCP memory integrations
-- plugin-provided memory systems
-- custom droids and skills
-
-## Pi Coding Agent
-
-Provenance: low confidence. Pi is comparatively young; session, settings, and
-memory-plugin paths are derived from extension docs and example
-configurations rather than a stable public spec. Treat all listed paths as
-suspect and verify locally before reading or writing. Verified 2026-05-25.
-
-**Primary home**
-
-- `~/.pi/agent/`
-
-**Session/history candidates**
-
-- `~/.pi/agent/sessions/--<path>--/<timestamp>_<uuid>.jsonl`
-- custom session directory from `--session-dir`
-- `PI_CODING_AGENT_SESSION_DIR`
-- `sessionDir` in `~/.pi/agent/settings.json`
-- project `.pi/settings.json`
-
-**Expected structure**
-
-- Sessions are JSONL.
-- First line is usually a session header with `type: "session"`, `version`,
-  `id`, `timestamp`, and `cwd`.
-- Message entries may form a tree using `id` and `parentId`.
-
-**Memory**
-
-- Do not assume one built-in memory implementation.
-- Inspect installed extensions/packages and MCP servers.
-- Common memory plugin paths may include:
-  - `~/.pi/agent/pi-hermes-memory/`
-  - `~/.pi/agent/projects-memory/<project>/`
-  - `~/.pi/agent/hermes-memory-config.json`
-  - `~/.pi/agent/extensions/db0/`
-  - `~/.pi/agent/db0.sqlite`
+- **Index**: `conversation_summaries.db` in each home, table
+  `conversation_summaries`: `conversation_id`, `title`, `preview`,
+  `workspace_uris` (JSON list of `file://` URIs; use for project filter),
+  `step_count`, `last_modified_time`, `last_user_input_time`. The IDE DB
+  also has an FTS table whose `conversations_fts_content` columns `c13` /
+  `c14` hold user / agent text (`c0` = conversation id); in the CLI DB
+  those columns were empty.
+- **CLI prompts**: `~/.gemini/antigravity-cli/history.jsonl`, keys
+  `display`, `timestamp` (ms), `workspace`.
+- **Plans**: `brain/<conversation-id>/task.md` and
+  `implementation_plan.md` in each home: readable summaries of what the
+  agent was asked to do.
+- **Gap**: full transcripts are binary protobuf: IDE
+  `conversations/<id>.pb`, CLI `conversations/<id>.db` (SQLite whose
+  `steps.step_payload` is protobuf). Not parsed; rely on the index,
+  prompts and `brain/` files, and state the gap in the report.
+- **Instructions and assets**: `~/.gemini/config/AGENTS.md`,
+  `~/.gemini/config/skills/`, `~/.gemini/config/config.json` (plugins),
+  `~/.gemini/antigravity/knowledge/`, `~/.gemini/commands/`,
+  `mcp_config.json`.
+- `~/.gemini/tmp/<hash>/chats/` and `~/.gemini/history/` belong to the
+  older Gemini CLI; include only if the user asks.

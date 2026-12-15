@@ -1,6 +1,8 @@
 # Personal Skills Repository
 
-This repo is a private collection of personal agent skills. Keep `skills/` as the canonical source tree so the same skill folders can be consumed by Codex, Claude Code, and the `skills` CLI.
+This repo is a private collection of personal agent skills. Keep `skills/` as the canonical source tree so the same skill folders can be consumed by Codex, Claude Code, OpenCode and Antigravity (through the `skills` CLI or plugin packaging).
+
+Write skills the way `skills/skill-create` describes: facts the model can't infer, goal + reason + done criteria, no caps boosters, no per-step verification rituals, no hardcoded model rosters (point to `~/.agents/model-policy.md`). Rarely used skills are user-invoked (Claude `disable-model-invocation: true` + Codex `policy.allow_implicit_invocation: false`) so they cost no context until called.
 
 ## Canonical Layout
 
@@ -49,8 +51,9 @@ Useful commands:
 # List skills visible to the skills CLI from this repo
 DISABLE_TELEMETRY=1 skills add . --list
 
-# Install all skills globally into Codex and Claude Code via the skills CLI
-DISABLE_TELEMETRY=1 skills add git@github.com:phntm7/skills.git --skill '*' -g -a codex -a claude-code -y
+# Install selected skills globally for the four daily clients
+# (Codex and OpenCode read ~/.agents/skills; Claude Code ~/.claude/skills; Antigravity ~/.gemini/config/skills)
+DISABLE_TELEMETRY=1 skills add git@github.com:phntm7/skills.git --skill <a> <b> -g -a codex -a claude-code -a opencode -a antigravity -y
 
 # Add this repo as a Codex plugin marketplace
 codex plugin marketplace add git@github.com:phntm7/skills.git
@@ -86,8 +89,8 @@ The `skills` CLI already discovers the current repo shape because it scans `skil
 Important behavior:
 
 - `skills add . --list` detects local skills without installing them.
-- `--skill '*'` installs all discovered skills.
-- `-a codex -a claude-code` targets Codex and Claude Code.
+- `--skill <a> <b>` installs the named skills; prefer it over `--skill '*'` so archived or niche skills don't land globally.
+- `-a codex -a claude-code -a opencode -a antigravity` targets the four daily clients.
 - `--copy` copies files instead of symlinking.
 - `--full-depth` searches nested skill trees more aggressively if a root `SKILL.md` ever exists.
 - Standalone installs keep the skill's own `name`, such as `prompt-craft`; they do not use the `phntm` plugin namespace.
@@ -95,7 +98,7 @@ Important behavior:
 Telemetry:
 
 - `skills` telemetry is enabled by default for public installs and can include skill names, source, agents, and skill file paths.
-- In `skills@1.5.6`, telemetry is disabled when either `DISABLE_TELEMETRY` or `DO_NOT_TRACK` is present in the environment.
+- In `skills` 1.10.x (checked 2026-12-15), telemetry is disabled when either `DISABLE_TELEMETRY` or `DO_NOT_TRACK` is present in the environment.
 - There is no persistent `skills telemetry disable` command in the current CLI help. To disable globally, export one of those variables from the shell environment, preferably in `~/.zshenv` if every zsh process should inherit it:
 
 ```bash
@@ -117,7 +120,7 @@ For one-off private repo operations, prefix commands with `DISABLE_TELEMETRY=1`.
 
 ```bash
 DISABLE_TELEMETRY=1 skills add . --list
-for skill in skills/*; do python3 skills/skill-create/scripts/validate_skill.py "$skill"; done
+for skill in skills/*; do python3 skills/skill-create/scripts/validate_skill.py "$skill" || exit 1; done
 python3 -m json.tool .codex-plugin/plugin.json >/dev/null
 python3 -m json.tool .claude-plugin/plugin.json >/dev/null
 python3 -m json.tool .agents/plugins/marketplace.json >/dev/null

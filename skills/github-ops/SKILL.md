@@ -1,126 +1,69 @@
 ---
 name: github-ops
 description: >
-  Use when working with remote GitHub repositories, Actions, PRs, issues,
-  releases, or code search via gh. Use local tools for a checkout, the
-  `web-search-router` skill for open-web research, and a browser for GitHub UI.
+  Use gh to read remote GitHub files, search code and issues, diagnose Actions runs, inspect PR feedback, and manage authorized comments, reviews or releases.
 ---
 
-# GitHub Operations via gh CLI
+# GitHub CLI
 
-Last verified: 2026-09-03 (gh 2.99.0)
+Last verified: 2026-12-15 (gh 2.107.0)
 
-Use `gh` for remote GitHub data. Use local tools for a checked-out repository
-and the `web-search-router` skill for open-web research. Clone only when many
-remote files make it cheaper. `gh` is authenticated and returns structured
-JSON — do not fetch github.com HTML or raw.githubusercontent.com. Use a
-browser tool for the github.com UI.
+## Access and scope
 
-## Preflight
+Use local tools for a checkout and `gh` for remote data. Outside a checkout
+pass `-R OWNER/REPO` to PR, issue, run and release commands. `gh repo view`
+takes the repo positionally. `gh api` takes an explicit path or resolves
+`{owner}/{repo}` from the checkout or `GH_REPO`.
 
-- `gh auth status` once per session if unsure (never `gh auth token` or
-  `--show-token` — no tokens in the transcript). If auth fails, tell the user
-  to run `gh auth login`. Missing scopes (`INSUFFICIENT_SCOPES`, common:
-  `project` for Projects V2): report the missing scope and hand
-  `gh auth refresh -h github.com -s <scope>` to the user — it needs
-  interactive browser approval; never run it as an autonomous fix. Only when
-  `gh` is unavailable or unauthenticated and the data is public may you fall
-  back to unauthenticated `api.github.com` requests — label the result as a
-  degraded read; never web-scrape private repo pages.
-- Commands that need repository context (`pr`, `issue`, `run`, `workflow`,
-  `release`) take `-R owner/repo` outside a checkout. `gh repo view` and
-  `gh repo clone` take `OWNER/REPO` positionally. `gh api` takes no `-R`: its
-  `{owner}`/`{repo}` placeholders resolve from the local checkout or
-  `GH_REPO=owner/repo`; explicit paths (`repos/owner/repo/...`) and
-  `gh search` need neither.
-- For scripted use, prefix commands that might page or prompt:
-  `GH_PAGER=cat GH_PROMPT_DISABLED=1 gh ...`
+Check `gh auth status` if access is unclear. Keep tokens out of output.
+Leave interactive login and scope grants (`gh auth refresh -h github.com -s SCOPE`)
+to the user. If auth is unavailable, label any unauthenticated public API
+fallback and report inaccessible private data.
 
-## Reads vs writes
+Confirm external writes unless the user already requested the specific action.
+This includes publishing feedback, changing issues, rerunning or dispatching
+workflows, and creating releases. Adding `-f` or `-F` to `gh api` defaults to
+POST. Specify `-X GET` for query parameters on reads.
 
-Read commands do not mutate remote GitHub state; downloads may write locally.
-Anything that mutates GitHub state — commenting, reviewing, creating or
-closing issues, rerunning or dispatching workflows, enabling/disabling
-workflows, creating releases — is an external side effect visible to other
-people: run it only when the user's request clearly asks for that specific
-mutation; otherwise confirm first.
-
-## Context economy
-
-Request only the fields needed: `--json field1,field2 --jq '...'`. Avoid
-dumping raw responses. Bare `--json` lists fields. `--jq` is embedded; on
-normal commands it requires `--json`, on `gh api` it works directly.
-
-## Task → command map
-
-| Task | Command |
-|---|---|
-| Read a repo's README | `gh repo view owner/repo` |
-| Read one file from a remote repo | `gh api 'repos/owner/repo/contents/PATH?ref=BRANCH' -H 'Accept: application/vnd.github.raw+json'` |
-| List a remote directory | `gh api repos/owner/repo/contents/DIR --jq '.[].path'` |
-| Search code across GitHub | `gh search code QUERY --language go -L 20` |
-| Search code in one repo | `gh search code QUERY -R owner/repo` (checked out locally? use `rg` instead) |
-| Search issues / PRs / repos / commits | `gh search issues\|prs\|repos\|commits ...` |
-| CI status of a PR | `gh pr checks N --json name,state,bucket,link` |
-| Why did CI fail | `gh run list -b BRANCH -s failure -L 5 --json databaseId,displayTitle,url` then `gh run view ID --log-failed` |
-| Read PR + conversation comments | `gh pr view N --json title,body,state,reviewDecision,comments` |
-| Read inline code-review comments | `gh api repos/{owner}/{repo}/pulls/N/comments` (NOT available via `--json`) |
-| Comment on a PR / issue | `gh pr comment N --body-file f.md` / `gh issue comment N -b "..."` |
-| Approve / request changes | `gh pr review N --approve` / `--request-changes -b "..."` |
-| PR diff | `gh pr diff N [--name-only]` |
-| Issues | `gh issue list -R owner/repo -s open --json number,title,labels`, `gh issue view N --comments` |
-| Releases | `gh release list`, `gh release view TAG --json body,assets`, `gh release download TAG -p '*.tgz'` |
-| Anything else | `gh api <REST path>` or `gh api graphql -f query='...'` — see [references/api.md](references/api.md) |
-
-Without the raw Accept header the contents endpoint returns base64 JSON.
-Skip `raw.githubusercontent.com` (404s on private repos) and `download_url`
-(temporary token). Many files: `gh repo clone owner/repo -- --depth 1`.
-
-## Searching GitHub
-
-Raw qualifiers mix into the query (`gh search code panic path:pkg language:go`).
-Negated qualifiers must go after `--`: `gh search issues -- "crash -label:bug"`.
-`--search-type`, qualifier cheat sheet, query limits, and search vs list:
-[references/search.md](references/search.md).
-
-## Actions / CI failures
+## Remote reads
 
 ```bash
-gh pr checks 123 --json name,state,bucket,link          # bucket: pass|fail|pending|skipping|cancel
-gh run list -b my-branch -s failure -L 5 --json databaseId,displayTitle,url
-gh run view <run-id> --log-failed                        # only the failed steps' logs
-gh run view <run-id> --json jobs --jq '.jobs[] | {name, databaseId, conclusion}'
-gh run view --job <job-databaseId> --log-failed          # narrow to one job
+gh repo view OWNER/REPO
+gh api 'repos/OWNER/REPO/contents/DIR' --jq '.[].path'
+gh api 'repos/OWNER/REPO/contents/PATH?ref=BRANCH' -H 'Accept: application/vnd.github.raw+json'
+gh search code QUERY -R OWNER/REPO --json path,url
+gh issue list -R OWNER/REPO --json number,title,labels
+gh release view TAG -R OWNER/REPO --json body,assets
 ```
 
-Job IDs, log association, reruns, watch, artifacts, workflow dispatch:
-[references/actions.md](references/actions.md).
+The raw header returns file contents directly, including private files.
+For negative qualifiers use `gh search issues -- "crash -label:bug"`.
+See [search limits](references/search.md) and [API pagination and GraphQL](references/api.md).
 
-## PR comments and reviews
+## PR feedback and CI
 
-A PR has three distinct comment surfaces; `gh pr view --json` only covers two:
+```bash
+gh pr view 123 --json title,headRefOid,comments,reviews,reviewDecision
+gh pr diff 123
+gh api --paginate 'repos/{owner}/{repo}/pulls/123/comments' --jq '.[] | {id,path,line,body}'
+gh pr checks 123 --json name,state,bucket,link
+gh run view RUN_ID --log-failed
+```
 
-| Surface | Read | Write |
-|---|---|---|
-| Conversation comments | `gh pr view N --json comments` | `gh pr comment N --body-file f.md` |
-| Reviews (approve / request changes) | `gh pr view N --json reviews,reviewDecision` | `gh pr review N --approve` / `--request-changes` / `--comment -b "..."` |
-| Inline code comments (diff-anchored) | `gh api repos/{owner}/{repo}/pulls/N/comments` | reply: `gh api -X POST repos/{owner}/{repo}/pulls/N/comments/<id>/replies -f body='...'` |
+`comments` holds the conversation and `reviews` holds review submissions.
+The pulls endpoint above returns inline comments. Use GraphQL `reviewThreads`
+for resolution and outdated status. Pending checks exit 8. Tie failures to
+the linked run, job and step. See [Actions logs and reruns](references/actions.md).
 
-Write multiline bodies with `--body-file` or a heredoc; `\n` in `-b` renders
-literally. For idempotent bot comments, use
-`gh pr comment N --edit-last --create-if-none -F f.md`. Inline comments,
-thread resolution, and creating reviews:
-[references/pr-reviews.md](references/pr-reviews.md).
+Pass multi-line bodies with `--body-file FILE` (or `-F -` from a heredoc); `\n` inside `-b "..."` is posted literally.
 
-## Done
+To edit a conversation comment, identify the numeric REST ID from its permalink
+or the matching author, URL and body below. Another agent may have posted more
+recently through the same account. If the match is ambiguous, stop before PATCH.
 
-Done means the target repo/PR/run is identified and only requested fields
-are returned; a CI diagnosis names the run, job, failing step, and URL/log
-evidence; auth, scope, and degraded-read failures are stated explicitly.
+```bash
+gh api --paginate 'repos/{owner}/{repo}/issues/123/comments' --jq '.[] | {id,html_url,author:.user.login,body}'
+gh api -X PATCH "repos/{owner}/{repo}/issues/comments/${comment_id:?}" -F body=@comment.md
+```
 
-## Sources
-
-- gh manual: https://cli.github.com/manual
-- gh api: https://cli.github.com/manual/gh_api
-- gh search: https://cli.github.com/manual/gh_search
-- GitHub REST search: https://docs.github.com/en/rest/search/search#constructing-a-search-query
+Inline edits use `pulls/comments/ID` instead. See [review threads and posting](references/pr-reviews.md).

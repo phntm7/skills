@@ -1,67 +1,45 @@
 ---
 name: session-retro
 description: >
-  Retrospect friction from the current agent session — tools, docs, codebase,
-  environment, task wording, or agent missteps — and propose prioritized prose
-  fixes without editing.
+  Retro on the friction the agent hit in the current session (tools, docs,
+  codebase, environment, task wording, own missteps) with prioritized fixes,
+  proposed but not applied.
+disable-model-invocation: true
 ---
 
 # Session Retro
 
-The deliverable is a short friction report with concrete, prioritized
-fixes — not applied edits. The goal is to make the codebase, docs, and
-instructions easier for the next agent (or the next session) to work in.
+Look back over this session and report the friction that actually happened,
+with fixes that would make the next session in this repo smoother. Read-only:
+propose edits, apply them only after the user approves.
 
-## Ground Rules
+## What counts
 
-- Ground each finding in observed session evidence; describe causes without
-  blame, including the agent's own missteps.
-- Include minor items: a slightly stale doc line, a command that needed one
-  retry, wording that took a second read — the small stuff is exactly what
-  this retro exists to capture.
-- Return proposed prose diffs (which file, which rule, what wording); apply
-  edits only after approval.
+Anything that cost retries, tokens, time, or a wrong turn: a failed or
+flaky command, a missing or non-obvious flag, stale or contradictory
+instructions, a misleading name or file location, an environment surprise,
+a request that was easy to misread, a misstep of your own that a doc or
+guardrail would have prevented. Small items are welcome: a doc line that
+needed a second read is exactly what this retro is for.
 
-## Procedure
+Report only what you observed in this session. If nothing caused friction
+in an area, leave it out; don't list empty categories. If the session was
+smooth, say so in one line.
 
-1. **Sweep the session**: review the transcript and tool results, and record
-   each of the six category labels below with an observed event or "none".
-2. **Diagnose each finding** as what happened → cause → effort → fix, where
-   effort is what the friction cost (retries, tokens, time).
-3. **Attach a concrete fix** to every item that has one: a specific file to
-   edit, a rule to add to `AGENTS.md`/`CLAUDE.md`, a script to add, a rename,
-   a doc line to correct. A finding without an actionable fix goes in "final
-   thoughts" instead.
+## Each finding
 
-## Friction Categories
+- **What happened**: the event, grounded in the transcript or tool output
+  (command, error, file).
+- **Cause**: why it happened, without blame; your own missteps included.
+- **Cost**: what it took (retries, detours, time).
+- **Fix**: a concrete change: file and wording to edit, rule for
+  `AGENTS.md`/`CLAUDE.md`, script to add, rename. If there is no
+  actionable fix, put it under final thoughts instead.
 
-- **Tool calls and commands**: failures, retries, permission denials, commands
-  that needed non-obvious flags or workarounds, slow or flaky verification
-  steps.
-- **Docs and instructions**: confusing, stale, contradictory, or missing
-  guidance in `AGENTS.md`, `CLAUDE.md`, READMEs, or code comments; rules that
-  were easy to misread or that conflicted with the repo's actual state.
-- **Codebase navigability**: misleading names, surprising file locations,
-  structure that took effort to discover, conventions that had to be inferred
-  instead of being written down.
-- **Environment**: version mismatches, missing tools, path or config
-  surprises, sandbox or permission friction.
-- **Task wording**: phrasing in the user's requests that took effort to
-  interpret correctly, or where the agent initially guessed wrong.
-- **Agent missteps**: wrong turns the agent took that a better doc, rule, or
-  guardrail would have prevented.
+## Report
 
-## Output Contract
-
-Produce a compact report in chat:
-
-1. Findings grouped by category, each with: what happened → cause → effort →
-   proposed fix. Fold empty categories into one compact line:
-   `No findings in: <categories>`.
-2. **Final thoughts**: observations worth raising that have no direct fix.
-3. **Recommended next changes**: a ranked shortlist (1–5 items) of the fixes
-   with the highest leverage, phrased so the user can approve them one by one.
-
-If a recurring workflow surfaced during the session that would pay off as a
-reusable asset, note it in the shortlist as a candidate skill, script, or
-instruction-file rule rather than describing it abstractly.
+1. Findings, most costly first.
+2. Final thoughts: observations without a direct fix (optional).
+3. Recommended next changes: 1–5 fixes ranked by leverage, phrased so the
+   user can approve each one. If a recurring workflow surfaced, name it here
+   as a candidate skill, script, or instruction rule.

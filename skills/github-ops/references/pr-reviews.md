@@ -16,8 +16,8 @@ gh pr view 123 --json title,body,state,reviewDecision,statusCheckRollup
 gh pr view 123 --json comments --jq '.comments[] | {author: .author.login, body}'
 gh pr view 123 --json reviews,latestReviews
 
-# Inline comments are NOT in gh pr view --json — API only:
-gh api repos/{owner}/{repo}/pulls/123/comments \
+# Use REST for inline comments:
+gh api --paginate repos/{owner}/{repo}/pulls/123/comments \
   --jq '.[] | {id, path, line, author: .user.login, in_reply_to_id, body}'
 ```
 
@@ -44,29 +44,31 @@ gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -F number=123 -f q
         }
       }
     }
-  }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved | not)'
+  }' --jq '.data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false and .isOutdated == false)'
 ```
 
-The `databaseId` on each comment is the id to use for REST replies below.
+Use the root comment’s `databaseId` for REST replies. Only the first 30 comments per thread are shown here.
 
 To fetch the comments attached to one review submission:
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/123/reviews/<review-id>/comments
+gh api repos/{owner}/{repo}/pulls/123/reviews/REVIEW_ID/comments
 ```
 
-## Posting conversation comments
+## Posting and editing comments
+
+For an authorized new conversation comment, use `gh pr comment 123 --body-file comment.md`.
+For an edit, match the permalink and body to a specific REST ID. The latest
+comment under a shared account may have been posted by someone else.
 
 ```bash
-gh pr comment 123 --body-file comment.md        # preferred for multiline
-gh pr comment 123 -b "Short one-liner"
-gh pr comment 123 --edit-last --create-if-none -F status.md   # idempotent "upsert my comment"
-gh pr comment 123 --delete-last --yes
+gh api --paginate 'repos/{owner}/{repo}/issues/123/comments' --jq '.[] | {id,html_url,author:.user.login,body}'
+gh api -X PATCH "repos/{owner}/{repo}/issues/comments/${comment_id:?}" -F body=@comment.md
 ```
 
-Never inline multiline text with `\n` escapes in `-b` — they render
-literally. Use `--body-file`, `-F -` with a heredoc on stdin, or
-`-b "$(cat <<'EOF' ... EOF)"`.
+For an inline comment, get its ID from the pulls endpoint above and use
+`gh api -X PATCH "repos/{owner}/{repo}/pulls/comments/${inline_id:?}" -F body=@comment.md`.
+Both edit paths omit the PR number. Check the returned URL against the target.
 
 ## Submitting reviews
 
@@ -79,12 +81,11 @@ gh pr review 123 --comment --body-file review.md
 ## Replying to an inline review thread
 
 ```bash
-gh api -X POST repos/{owner}/{repo}/pulls/123/comments/<comment-id>/replies \
+gh api -X POST repos/{owner}/{repo}/pulls/123/comments/ROOT_COMMENT_ID/replies \
   -f body='Fixed in abc1234.'
 ```
 
-`<comment-id>` is the `id` of the thread's root comment (or any comment in
-it; GitHub attaches the reply to the thread).
+Use the top-level comment ID. For a reply, take its `in_reply_to_id`.
 
 ## Creating a new inline comment
 
@@ -126,5 +127,4 @@ EOF
 Use `side: "LEFT"` to anchor on deleted lines; ranges add `start_line` and
 `start_side`.
 
-Omit `event` (or use `PENDING` semantics) to leave the review as a draft;
-submit later with `POST pulls/123/reviews/<review-id>/events`.
+Omit `event` to leave the review pending. Submit later with `POST pulls/123/reviews/<review-id>/events`.

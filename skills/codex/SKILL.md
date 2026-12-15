@@ -1,70 +1,51 @@
 ---
 name: codex
 description: >
-  Use when the user asks to run the Codex CLI (`codex exec`, `codex exec resume`,
-  `codex exec review`) from another agent, for example to get a GPT-family
-  implementation, second opinion, or cross-family code review.
+  Run the Codex CLI from another agent for non-interactive implementation, cross-family code review, or a follow-up in a specific Codex session.
 ---
 
-# Codex
+# Codex CLI
 
-Run OpenAI's Codex CLI non-interactively and report what it did. Codex runs the
-GPT family, so it is the natural reviewer for work written by Claude models and
-the natural implementer when a GPT model fits the task better.
+Last verified: 2026-12-15 (codex-cli 0.177.4)
 
-## Before running
+Read `~/.agents/model-policy.md` when choosing a model. Default to
+`gpt-6.3-astra` at high effort, medium for simple tasks. Pass the effort
+explicitly when local defaults differ. Use Codex for review only when a
+different model family wrote the change.
 
-1. `codex --version`. Flags below were checked against codex-cli 0.164.0; if the
-   version differs a lot, check `codex exec --help` before relying on them.
-2. Model and effort come from `~/.codex/config.toml` (`model`,
-   `model_reasoning_effort`). Do not pass `-m` unless the user or the task calls
-   for a specific model; when choosing one, read `~/.agents/model-policy.md` if
-   it exists.
-3. Pick the sandbox from what the task needs:
-   - review or analysis: `-s read-only`;
-   - edits in the working tree: `-s workspace-write`;
-   - network, `gh`, package managers or paths outside the repo:
-     `--dangerously-bypass-approvals-and-sandbox`. Ask first unless the user
-     already allowed it.
+## Execution
 
-## Commands
+Give the goal, repository, allowed changes and expected output. Use a fresh
+`-o` file per run for the final answer. `--json` streams JSONL events, including
+the thread ID needed to resume the right session when jobs overlap.
 
 ```bash
-# New task; prompt from stdin keeps quoting simple
-codex exec -s read-only -C <repo> -o /tmp/codex-last.md - < prompt.md
-
-# Different model or effort for one run
-codex exec -m <model> -c model_reasoning_effort='"high"' -s workspace-write -C <repo> - < prompt.md
-
-# Continue the most recent session (or pass a session id instead of --last)
-codex exec resume --last "<follow-up prompt>"
-
-# Built-in code review of uncommitted changes, a branch, or a commit
-codex exec review --uncommitted
-codex exec review --base main
-codex exec review --commit <sha>
+result=$(mktemp "${TMPDIR:-/tmp}/codex.XXXXXXXX")
+codex exec -C "$repo" -s workspace-write -m gpt-6.3-astra \
+  -c 'model_reasoning_effort="high"' --json -o "$result" - < prompt.md
 ```
 
-- `-C <dir>` sets the working root; `--skip-git-repo-check` is needed outside a
-  git repo.
-- `-o <file>` writes Codex's final message to a file; read that instead of
-  scraping the whole transcript.
-- `--json` streams events as JSONL when you need tool calls or token usage.
-- `--worktree` runs in a new managed git worktree.
-- `resume` takes `-m`, `-c` and the bypass flag, but not `-s`; it reuses the
-  original session's sandbox.
-- Long runs: start them in the background and wait for completion rather than
-  polling.
+Even with a prompt argument, `codex exec` reads piped stdin for extra context.
+A background job can hang waiting for EOF. Close stdin with `< /dev/null`
+for argument prompts only. Keep stdin connected when supplying the prompt
+through `-` as above.
 
-## Writing the prompt
+```bash
+followup=$(mktemp "${TMPDIR:-/tmp}/codex.XXXXXXXX")
+codex exec resume -o "$followup" "${session_id:?}" "Summarize test failures" < /dev/null &
+pid=$!
+wait "$pid" && cat "$followup"
+```
 
-Codex sees only the prompt and the repository. State the goal, the files or
-diff in scope, constraints (what not to touch, whether to commit), and the
-output you want back. For a review, give the base ref or the diff and ask for
-findings with file and line, most severe first.
+Use the original session UUID. `resume` has no local `-s` flag. Start a new
+run if the follow-up needs different permissions. `--ephemeral` skips session
+storage.
 
-## Reporting back
+## Permissions and review
 
-Summarize Codex's result, the model and sandbox it ran with, and the session id
-(printed at the top of the output) so the user can resume it. Report failures
-with the error text; do not retry with a wider sandbox without asking.
+- Outside a git repository add `--skip-git-repo-check`.
+- Use `-s read-only` for analysis and `-s workspace-write` for edits. Add a specific authorized writable directory with `--add-dir PATH`.
+- For a workspace edit needing outbound access, add `-c sandbox_workspace_write.network_access=true`. Network access alone never warrants disabling the sandbox or approvals. Report blocked operations before widening access.
+- Run `codex exec -C "$repo" -s read-only review --uncommitted` for local changes. Substitute `--base main` or `--commit SHA` for a branch or commit review.
+
+Report the outcome or error, model, sandbox and session ID.

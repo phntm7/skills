@@ -1,59 +1,67 @@
 # Platform Notes
 
-Last verified: 2026-05-13
+Last verified: 2026-12-15 (skills 1.10.1, agy 1.5.27).
 
-## Scope
-
-Use this reference when a skill needs compatibility with Codex, Claude Code, OpenCode, `skills.sh`, or plugin packaging.
-
-## Portable Baseline
-
-The safest shared baseline is:
-
-- skill folder with `SKILL.md`;
-- frontmatter with `name` and `description`;
-- optional `references/`, `scripts/`, and `assets/`;
-- no platform-specific frontmatter unless needed.
+Portable baseline: a folder with `SKILL.md` (`name`, `description`), optional
+`references/`, `scripts/`, `assets/`, and no platform-only frontmatter unless
+needed.
 
 ## Codex
 
-- Direct repo skills are discovered from `.agents/skills`, but this repo keeps canonical skills under `skills/` and exposes them through plugin/installer metadata.
-- Codex reads `name`, `description`, and the skill path for discovery, then loads `SKILL.md` after selection.
-- `agents/openai.yaml` can add Codex UI metadata, icons, brand color, default prompts, invocation policy, and tool dependencies. In `default_prompt`, `$skill-name` is the explicit Codex skill mention form.
-- Codex plugin packaging uses `.codex-plugin/plugin.json` with `"skills": "./skills/"`.
+- Discovers `.agents/skills` in repos and user-level skill dirs; this repo
+  ships `skills/` through `.codex-plugin/plugin.json` (`"skills": "./skills/"`).
+- Reads `name`, `description` and path for discovery; loads `SKILL.md` on use.
+- `agents/openai.yaml`: UI metadata, icons, brand color, `default_prompt`
+  (`$skill-name` is the explicit mention form), tool dependencies, and
+  `policy.allow_implicit_invocation: false` for user-invoked skills.
 
 ## Claude Code
 
-- Personal skills live under `~/.claude/skills`.
-- Project skills live under `.claude/skills`.
-- Plugin skills live under `skills/` inside a Claude plugin root and are invoked with the plugin namespace.
-- Claude supports additional fields such as `allowed-tools`, `disable-model-invocation`, `user-invocable`, `context`, `agent`, hooks, and model/effort controls. Add these only when the skill intentionally needs Claude behavior.
-- `disable-model-invocation: true` makes the skill user-invoked: the agent and other skills cannot reach it, only `/skill-name` does. Codex's equivalent is `policy.allow_implicit_invocation: false` in `agents/openai.yaml`; `$skill-name` still works. Set both when a skill should pay no context load.
+- Personal `~/.claude/skills/`, project `.claude/skills/`, plugin `skills/`
+  (invoked with the plugin namespace, here `phntm`).
+- Extra fields: `allowed-tools`, `disable-model-invocation`, `user-invocable`,
+  `context`, `agent`, hooks, model/effort. Add only when needed.
+- `disable-model-invocation: true` hides the skill from the model; only
+  `/skill-name` reaches it. Pair with the Codex policy flag.
 
 ## OpenCode
 
-- OpenCode loads skills from `.opencode/skills/<name>/`, `~/.config/opencode/skills/<name>/`, and also discovers `.claude/skills/` and `.agents/skills/` directories.
-- It recognizes `name`, `description`, `license`, `compatibility`, and `metadata` in frontmatter. Unknown fields are ignored. Do not rely on agent-specific fields in the portable path.
-- Skills are invoked by the agent through a built-in `skill` tool, for example `skill({ name: "skill-name" })`, not by `@skill-name` mentions.
+- Loads `.opencode/skills/`, `~/.config/opencode/skills/`, and also
+  `.claude/skills/` and `.agents/skills/`.
+- Recognizes `name`, `description`, `license`, `compatibility`, `metadata`;
+  ignores unknown fields. Invoked through the built-in `skill` tool.
+
+## Antigravity
+
+- Workspace: `.agents/skills/<name>/SKILL.md` (also `.agent/`, `_agents/`,
+  `_agent/`), found walking from cwd up to the repo root.
+- Global: `~/.gemini/config/skills/<name>/SKILL.md`.
+- Declared: `skills.json` in `.agents/` or `~/.gemini/config/` lists extra
+  directories (`entries[].path`, each scanned one level deep; `include_only`,
+  `exclude` patterns; `inherits` other configs). Relative paths resolve from
+  the repo root.
+- Precedence on name clash: workspace > workspace `skills.json` > global dir >
+  built-in > global `skills.json`.
+- Only `name` and `description` load until the skill is activated. Plugins
+  (`plugins/<name>/plugin.json` with `skills/`, `rules/`, `hooks.json`,
+  `mcp_config.json`) bundle several customizations.
 
 ## skills CLI
 
-- `skills.sh` discovers `skills/<skill>/SKILL.md`, `.agents/skills`, `.claude/skills`, `.opencode/skills`, and other compatible folders.
-- Use `DISABLE_TELEMETRY=1` or `DO_NOT_TRACK=1` for private repo operations.
-- Use `skills add . --list` to confirm discovery before publishing.
-
-## This Repo
-
-- Canonical skill source: `skills/<skill-name>/`.
-- Codex plugin namespace: `phntm`.
-- Claude plugin namespace: `phntm`.
-- Do not duplicate skills across platform folders unless testing an install path.
+- Installed binary: `skills` (check `skills --version`); prefer it over
+  `npx skills`.
+- `skills add . --list` checks discovery; `-g` installs globally; `-a` agent
+  IDs include `codex`, `claude-code`, `opencode`, `antigravity`
+  (global → `~/.gemini/config/skills`, project → `.agents/skills`), `pi`.
+- `skills init <name>` scaffolds a bare `SKILL.md`; `skills use
+  <pkg>@<skill>` prints a one-off prompt without installing.
+- Telemetry: prefix private operations with `DISABLE_TELEMETRY=1` (or set
+  `DO_NOT_TRACK=1`).
 
 ## Sources
 
-- Codex skills: https://developers.openai.com/codex/skills/
-- Codex plugins: https://developers.openai.com/codex/plugins/build
-- Claude Code skills: https://code.claude.com/docs/en/skills
-- Claude Code plugins: https://code.claude.com/docs/en/plugins
-- OpenCode skills: https://opencode.ai/docs/skills/
-- skills CLI docs: https://www.skills.sh/docs/cli
+- https://developers.openai.com/codex/skills/
+- https://code.claude.com/docs/en/skills
+- https://opencode.ai/docs/skills/
+- `~/.gemini/antigravity/builtin/skills/agy-customizations/` (SKILL.md, docs/skills.md, docs/json_configs.md)
+- https://www.skills.sh/docs/cli

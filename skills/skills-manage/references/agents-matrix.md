@@ -1,50 +1,49 @@
-# Agents Matrix
+# Agents matrix
 
-The `skills` CLI claims support for 70+ agents (71 at CLI v1.5.11). The flag passed to `-a` is the agent slug shown below. Project install paths are written under the current repo; global paths are written under the user's home.
+Verified 2026-12-15 against the agent table in skills 1.10.1
+(`dist/_chunks/list-state.mjs`); the CLI knows ~79 agents. Pass the id to
+`-a`. Project paths are relative to the repo, global paths to `$HOME`
+(`~/.config` follows `XDG_CONFIG_HOME`).
 
-## Common Flags
+## Ids and paths
 
-| Flag | Agent | Project path | Global path |
-| --- | --- | --- | --- |
-| `claude-code` | Anthropic Claude Code | `.claude/skills/` | `~/.claude/skills/` |
-| `codex` | OpenAI Codex CLI | `.agents/skills/` | `~/.codex/skills/` |
-| `cursor` | Cursor | `.agents/skills/` | `~/.cursor/skills/` |
-| `opencode` | OpenCode | `.agents/skills/` | `~/.config/opencode/skills/` |
-| `cline` | Cline | `.agents/skills/` | `~/.agents/skills/` |
-| `windsurf` | Windsurf | `.windsurf/skills/` | `~/.codeium/windsurf/skills/` |
-| `continue` | Continue.dev | `.continue/skills/` | `~/.continue/skills/` |
-| `gemini-cli` | Gemini CLI | `.agents/skills/` | `~/.gemini/skills/` |
-| `warp` | Warp | `.agents/skills/` | `~/.agents/skills/` |
-| `github-copilot` | GitHub Copilot | `.agents/skills/` | `~/.copilot/skills/` |
-| `openclaw` | OpenClaw | `skills/` | `~/.openclaw/skills/` |
+- `claude-code` — `.claude/skills/` / `~/.claude/skills/`
+- `codex` — `.agents/skills/` / `~/.agents/skills/`
+- `opencode` — `.agents/skills/` / `~/.config/opencode/skills/`
+- `antigravity` — `.agents/skills/` / `~/.gemini/config/skills/` (detected
+  by `~/.gemini/antigravity`)
+- `antigravity-cli` — `.agents/skills/` / `~/.gemini/config/skills/`
+  (detected by `~/.gemini/antigravity-cli`)
+- `gemini-cli` — `.agents/skills/` / `~/.gemini/skills/`
+- `cursor` — `.agents/skills/` / `~/.cursor/skills/`
+- `github-copilot` — `.agents/skills/` / `~/.copilot/skills/`
+- `windsurf` — `.windsurf/skills/` / `~/.codeium/windsurf/skills/`
+- `openhands` — `.openhands/skills/` / `~/.openhands/skills/`
 
-Paths and slugs can change between releases. Verify with `skills list -g --json` against a known install before trusting them in scripts.
+Many agents share the project dir `.agents/skills/`, so a project install
+for one of them is visible to the others. Paths and ids change between
+releases; confirm with `skills ls -g --json` after an install, or grep the
+agent table in the installed package.
 
-## Targeting Rules
+## Targeting
 
-- Omit `-a` for auto-detection: the CLI installs to agents it can detect on the system.
-- Pass one or more flags space-separated: `-a claude-code codex`.
-- `-a '*'` forces install to every supported agent, regardless of detection. Use sparingly — it litters unrelated directories.
-- Combine with `-s '*'` (or `--all`) to install every skill from the source to every targeted agent.
+- No `-a`: the agents selected last time, else the detected ones.
+- `-a claude-code codex`: only those.
+- `-a '*'` or `--all` (`--skill '*' --agent '*' -y`): every known agent,
+  installed or not — litters unrelated dirs.
 
-## Feature Compatibility (high level)
+## Feature support (high level)
 
-- **Basic skills (SKILL.md + frontmatter)**: supported by all listed agents.
-- **`allowed-tools` frontmatter**: supported by most agents; Kiro CLI and Zencoder are known holdouts.
-- **`context: fork`**: Claude Code only.
-- **Hooks**: Claude Code, Cline, Kiro CLI.
+- `SKILL.md` + frontmatter: all agents.
+- `allowed-tools`: most agents.
+- `context: fork`, `disable-model-invocation`: Claude Code only.
+- Hooks: Claude Code, Cline, Kiro CLI.
 
-Refer to the CLI README's compatibility section for the authoritative matrix at the version installed.
+## Discovery inside a source repo
 
-## Discovery Locations Inside a Source Repo
-
-When `skills add <source>` runs, the CLI searches the source repo for skills in:
-
-- Repo root (if it contains `SKILL.md`)
-- `skills/`
-- `skills/.curated/`, `skills/.experimental/`, `skills/.system/`
-- Agent-specific directories such as `.claude/skills/` and `.agents/skills/`
-- `.claude-plugin/marketplace.json` and `.claude-plugin/plugin.json` (plugin manifests)
-- Recursive search if none of the above contain `SKILL.md`
-
-Use `--full-depth` to force the recursive search even when a root-level `SKILL.md` exists.
+`skills add <source>` looks for skills at the repo root `SKILL.md`,
+`skills/` (plus `.curated/`, `.experimental/`, `.system/`), agent dirs such
+as `.claude/skills/` and `.agents/skills/`, and Claude plugin manifests
+(`.claude-plugin/marketplace.json`, `plugin.json`), then falls back to a
+recursive search. `--full-depth` forces the recursive search even when a
+root `SKILL.md` exists.
