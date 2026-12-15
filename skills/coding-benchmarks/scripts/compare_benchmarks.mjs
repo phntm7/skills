@@ -1,295 +1,155 @@
 #!/usr/bin/env node
-// Compare DeepSWE and FrontierCode in one bounded, model-identity-aware view.
-// The two board scripts remain the source of truth for fetching and shaping
-// their data; this wrapper joins their compact JSON rows.
-//
-// Usage:
-//   node compare_benchmarks.mjs [--help] [--json] [--fresh] [--all]
-//                              [--models <patterns>] [--effort <patterns>]
-//                              [--subset main|extended] [--metric pass|score]
-//                              [--deepswe-version <id>]
-//                              [--frontiercode-version v1_1|v1]
-//     --help                 show this usage and exit
-//
-// Without --all, each board contributes one best row per requested model.
-// With --all, the comparison is keyed by model × effort and FrontierCode is
-// explicitly asked for every effort level. Use --models for context-bounded
-// comparisons; a missing pattern is reported in JSON and on stderr.
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { parseArgs } from "node:util";
 
-import { spawn } from "node:child_process";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import {
-  canonicalModelId,
-  effortKey,
-  hasFlag,
-  listOptionValues,
-  optionValue,
-  rowKey,
-} from "./benchmark_common.mjs";
+const SOURCE = "https://slopalytics.com/";
+const CREDIT = "https://artificialanalysis.ai/";
+const DAY = 24 * 60 * 60 * 1000;
+const CACHE_DIR = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "coding-benchmarks");
+const CACHE_FILE = join(CACHE_DIR, "slopalytics-v1.json");
+const HELP = `Usage: node compare_benchmarks.mjs --models 'name,name' [--effort high,max] [--fresh] [--json]
+  --models   Display names or family slugs, punctuation insensitive. Quote * for wildcards.
+  --effort   Comma-separated levels (default: all published levels).
+  --fresh    Bypass the 24h cache. Failed refreshes use a flagged cache if available.
+  --json     Include exact values, source and fetch dates, missing requests and stale flag.`;
 
-const args = process.argv.slice(2);
-if (hasFlag(args, "--help") || hasFlag(args, "-h")) {
-  console.log(`Usage: node compare_benchmarks.mjs [--help] [--json] [--fresh] [--all]
-                             [--models <patterns>] [--effort <patterns>]
-                             [--subset main|extended] [--metric pass|score]
-                             [--deepswe-version <id>]
-                             [--frontiercode-version v1_1|v1]
-  --help                 show this usage and exit
-  --json                 print compact JSON instead of a markdown table
-  --fresh                ignore cache TTL and refetch both boards now
-  --all                  one row per model x effort (FrontierCode every level)
-  --models <patterns>    comma-separated model ids, names, families, or globs (default: all board models)
-  --effort <patterns>    comma-separated effort levels or globs
-  --subset main|extended FrontierCode task subset (default: main)
-  --metric pass|score    FrontierCode ranking metric (default: pass)
-  --deepswe-version <id> benchmark revision (default: v1.1)
-  --frontiercode-version v1_1|v1
-                         benchmark revision (default: v1_1)
-
-Example (current candidates, checked 2026-10-27):
-  node compare_benchmarks.mjs --json --models 'claude-opus-5-5,gpt-6.1-sol,glm-5.3-flash'
-Missing candidates are reported explicitly; historical board rows keep their identity.`);
-  process.exit(0);
-}
-const ALL = hasFlag(args, "--all");
-const FRESH = hasFlag(args, "--fresh");
-const JSON_OUTPUT = hasFlag(args, "--json");
-const MODEL_PATTERNS = listOptionValues(args, "--models");
-const EFFORT_PATTERNS = listOptionValues(args, "--effort");
-const SUBSET = optionValue(args, "--subset", "main");
-const METRIC = optionValue(args, "--metric", "pass");
-const DEEPSWE_VERSION = optionValue(args, "--deepswe-version", "v1.1");
-const FRONTIERCODE_VERSION = optionValue(args, "--frontiercode-version", "v1_1");
-const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
-
-function boardArgs(board) {
-  const boardArgs = ["--json"];
-  if (FRESH) boardArgs.push("--fresh");
-  if (MODEL_PATTERNS.length) boardArgs.push("--models", MODEL_PATTERNS.join(","));
-  if (EFFORT_PATTERNS.length) boardArgs.push("--effort", EFFORT_PATTERNS.join(","));
-
-  if (board === "deepswe") {
-    boardArgs.push("--version", DEEPSWE_VERSION);
-  } else {
-    boardArgs.push("--version", FRONTIERCODE_VERSION, "--subset", SUBSET, "--metric", METRIC);
-    if (ALL) boardArgs.push("--all");
-  }
-
-  return boardArgs;
+function listOptionValues(values = []) {
+  return [...new Set(values.flatMap(v => v.split(",")).map(v => v.trim()).filter(Boolean))];
 }
 
-function runBoard(board, scriptName) {
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [join(SCRIPT_DIR, scriptName), ...boardArgs(board)], {
-      cwd: SCRIPT_DIR,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stdout = "";
-    let stderr = "";
-
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk;
-    });
-    child.on("error", (error) => {
-      resolve({ board, error: error.message, stderr });
-    });
-    child.on("close", (code) => {
-      if (stderr) process.stderr.write(`[${board}] ${stderr}`);
-      if (code !== 0) {
-        resolve({ board, error: `exited with status ${code}`, stderr });
-        return;
-      }
-      try {
-        resolve({ board, payload: JSON.parse(stdout), stderr });
-      } catch (error) {
-        resolve({ board, error: `invalid JSON output: ${error.message}`, stderr });
-      }
-    });
-  });
+function slugify(value) {
+  return value.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/\+/g, " plus ").replace(/[^a-z0-9*]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
-function bestDeepSweRows(rows) {
-  const best = new Map();
-  for (const row of rows) {
-    const current = best.get(row.model_id);
-    if (!current || row.pass1_pct > current.pass1_pct || (row.pass1_pct === current.pass1_pct && (row.cost_usd ?? 0) < (current.cost_usd ?? 0))) {
-      best.set(row.model_id, row);
+function selectRows(models, patterns, efforts) {
+  const selected = new Set();
+  const unmatched = [];
+  for (const pattern of patterns) {
+    const re = new RegExp("^" + slugify(pattern).replaceAll("*", ".*") + "$");
+    const matches = models.filter(m => re.test(slugify(m.name)) || re.test(slugify(m.family)));
+    if (!matches.length) unmatched.push(pattern);
+    else if (!efforts.length) matches.forEach(m => selected.add(m));
+    else for (const effort of efforts) {
+      const rows = matches.filter(m => m.effort === effort.toLowerCase());
+      if (!rows.length) unmatched.push(pattern + "@" + effort);
+      rows.forEach(m => selected.add(m));
     }
   }
-  return [...best.values()];
+  const rows = [...selected].sort((a, b) => a.name.localeCompare(b.name) || a.effortOrder - b.effortOrder)
+    .map(m => ({
+      id: m.id, model: m.name, effort: m.effort, deprecated: m.deprecated,
+      coding_score: m.code?.intelligence ?? null, intelligence_index: m.intelligence,
+      tokens_per_second: m.speed, coding_usd_per_task: m.code?.cost ?? null,
+      input_usd_per_million: m.inputPrice, output_usd_per_million: m.outputPrice,
+    }));
+  return { rows, unmatched };
 }
 
-function selectedRows(board, result) {
-  if (!result?.payload) return [];
-  const rows = result.payload.rows || [];
-  if (ALL || board === "frontiercode") return rows;
-  return bestDeepSweRows(rows);
+async function getText(url) {
+  const response = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`);
+  return response.text();
 }
 
-function boardRowsByKey(board, rows) {
-  const entries = new Map();
-  for (const row of rows) {
-    const modelId = row.model_id || canonicalModelId(row.model);
-    const key = ALL ? rowKey(modelId, row.effort) : modelId;
-    entries.set(key, { ...row, model_id: modelId });
-  }
-  return entries;
-}
-
-function rowIdentifier(row) {
-  return rowKey(row.model_id || canonicalModelId(row.model), row.effort);
-}
-
-function interval(row) {
-  if (row?.pass1_pct == null || row?.ci_pct == null) return null;
-  return [row.pass1_pct - row.ci_pct, row.pass1_pct + row.ci_pct];
-}
-
-function overlaps(a, b) {
-  const left = interval(a);
-  const right = interval(b);
-  return left && right && left[0] <= right[1] && right[0] <= left[1];
-}
-
-function clearlySeparated(a, b) {
-  const left = interval(a);
-  const right = interval(b);
-  return left && right && (left[1] < right[0] || right[1] < left[0]);
-}
-
-function deepSweSignals(row, peers) {
-  if (!row) return { ci_overlaps_with: [], dominated_by: [] };
-  const comparable = peers.filter((peer) => peer.model_id !== row.model_id && effortKey(peer.effort) === effortKey(row.effort));
-  return {
-    ci_overlaps_with: comparable.filter((peer) => overlaps(row, peer)).map(rowIdentifier),
-    dominated_by: comparable
-      .filter(
-        (peer) =>
-          peer.pass1_pct != null &&
-          peer.cost_usd != null &&
-          row.pass1_pct != null &&
-          row.cost_usd != null &&
-          peer.pass1_pct > row.pass1_pct &&
-          peer.cost_usd < row.cost_usd &&
-          clearlySeparated(row, peer)
-      )
-      .map(rowIdentifier),
-  };
-}
-
-function compareRows(deepsweResult, frontiercodeResult) {
-  const deepsweRows = selectedRows("deepswe", deepsweResult);
-  const frontiercodeRows = selectedRows("frontiercode", frontiercodeResult);
-  const deepswe = boardRowsByKey("deepswe", deepsweRows);
-  const frontiercode = boardRowsByKey("frontiercode", frontiercodeRows);
-  const keys = new Set([...deepswe.keys(), ...frontiercode.keys()]);
-  // A requested pattern matched by neither board still gets an explicit row.
-  const dsUnmatched = new Set(deepsweResult?.payload?.unmatched_models || []);
-  const absentEverywhere = (frontiercodeResult?.payload?.unmatched_models || []).filter((p) => dsUnmatched.has(p));
-  for (const pattern of absentEverywhere) keys.add(pattern);
-  const allDeepSweRows = [...deepswe.values()];
-
-  return [...keys]
-    .map((key) => {
-      const ds = deepswe.get(key) || null;
-      const fc = frontiercode.get(key) || null;
-      const signals = deepSweSignals(ds, allDeepSweRows);
-      return {
-        model_id: ds?.model_id || fc?.model_id || key,
-        models: { deepswe: ds?.model || null, frontiercode: fc?.model || null },
-        efforts: { deepswe: ds?.effort || null, frontiercode: fc?.effort || null },
-        deepswe: ds,
-        frontiercode: fc,
-        missing_from_board: [ds ? null : "deepswe", fc ? null : "frontiercode"].filter(Boolean),
-        ci_overlaps_with: signals.ci_overlaps_with,
-        dominated_by: signals.dominated_by,
-      };
-    })
-    .sort((a, b) => {
-      const aQuality = Math.max(a.deepswe?.pass1_pct ?? -1, a.frontiercode?.pass_pct ?? -1);
-      const bQuality = Math.max(b.deepswe?.pass1_pct ?? -1, b.frontiercode?.pass_pct ?? -1);
-      return bQuality - aQuality || a.model_id.localeCompare(b.model_id);
+// The chart ships a literal in its hashed module. Convert its minified data
+// tokens to JSON without importing or evaluating any downloaded JavaScript.
+function parseSnapshot(script) {
+  const match = script.match(/fetchedAt:[`"]([^`"]+)[`"],sources:\[[^\]]*\],sourceHash:[`"][^`"]+[`"],models:(\[.*?\])\}/s);
+  const formula = script.match(/coding evals only: ([^`"]+?)\.[`"]/i)?.[1];
+  if (!match || !formula) throw new Error("Slopalytics snapshot or coding methodology missing");
+  const json = match[2].replace(/`([^`]*)`|"[^"]*"|([a-zA-Z]+)(?=:)|!([01])|(?<=:)\./g,
+    (token, str, key, bool) => {
+      if (str != null) return JSON.stringify(str);
+      if (key) return JSON.stringify(key);
+      if (bool) return String(bool === "0");
+      return token === "." ? "0." : token;
     });
+  return { source_at: match[1], formula, models: JSON.parse(json), fetched_at: new Date().toISOString() };
 }
 
-function boardSummary(result) {
-  if (!result?.payload) return null;
-  const { rows, ...summary } = result.payload;
-  return { ...summary, n_rows: rows?.length ?? 0 };
-}
-
-function outputObject(deepsweResult, frontiercodeResult) {
-  const results = { deepswe: deepsweResult, frontiercode: frontiercodeResult };
-  const errors = Object.values(results)
-    .filter((result) => result?.error)
-    .map((result) => ({ board: result.board, error: result.error }));
-
-  return {
-    requested_models: MODEL_PATTERNS,
-    requested_efforts: EFFORT_PATTERNS,
-    row_mode: ALL ? "all" : "best-effort",
-    boards: {
-      deepswe: boardSummary(deepsweResult),
-      frontiercode: boardSummary(frontiercodeResult),
-    },
-    unmatched_models: {
-      deepswe: deepsweResult?.payload?.unmatched_models || [],
-      frontiercode: frontiercodeResult?.payload?.unmatched_models || [],
-    },
-    unmatched_efforts: {
-      deepswe: deepsweResult?.payload?.unmatched_efforts || [],
-      frontiercode: frontiercodeResult?.payload?.unmatched_efforts || [],
-    },
-    errors,
-    rows: compareRows(deepsweResult, frontiercodeResult),
-    notes: [
-      "model_id is the normalized cross-board join key; model preserves each board's display name.",
-      "ci_overlaps_with and dominated_by are DeepSWE-only signals among selected rows at the same effort; FrontierCode has no confidence-interval field.",
-      "FrontierCode fetched_at is the local fetch/cache-write timestamp because its payload has no board generated_at.",
-    ],
-  };
-}
-
-function pct(value) {
-  return value == null ? "-" : `${value.toFixed(1)}%`;
-}
-
-function dollars(value) {
-  return value == null ? "-" : `$${value.toFixed(2)}`;
-}
-
-function markdown(output) {
-  let md = "# Coding benchmark comparison\n\n";
-  md += `Rows: ${output.row_mode}. Use --all for every FrontierCode reasoning level.\n\n`;
-  md += "| Model ID | Effort (DS) | DeepSWE Pass@1 | DS $/task | Effort (FC) | FrontierCode Pass% | FC $/rollout | Missing |\n";
-  md += "|---|---|---:|---:|---|---:|---:|---|\n";
-  md += output.rows
-    .map(
-      (row) =>
-        `| ${row.model_id} | ${row.efforts.deepswe || "-"} | ${pct(row.deepswe?.pass1_pct)} | ${dollars(
-          row.deepswe?.cost_usd
-        )} | ${row.efforts.frontiercode || "-"} | ${pct(row.frontiercode?.pass_pct)} | ${dollars(
-          row.frontiercode?.cost_usd
-        )} | ${row.missing_from_board.map((b) => `absent on ${b}`).join(", ") || "-"} |`
-    )
-    .join("\n");
-  if (output.errors.length) {
-    md += `\n\nErrors: ${output.errors.map((error) => `${error.board}: ${error.error}`).join("; ")}`;
+function validate(snapshot) {
+  const { source_at, fetched_at, models, formula } = snapshot;
+  const valid = models?.every(m =>
+    [m.id, m.name, m.family, m.effort].every(v => typeof v === "string" && v.length > 0)
+    && [m.intelligence, m.speed, m.inputPrice, m.outputPrice].every(v => v === null || Number.isFinite(v))
+    && (m.code === null || [m.code?.intelligence, m.code?.cost].every(v => v === null || Number.isFinite(v))));
+  if (!valid || !models.some(m => Number.isFinite(m.code?.intelligence) && Number.isFinite(m.speed))
+      || !formula || ![source_at, fetched_at].every(t => Number.isFinite(Date.parse(t)))) {
+    throw new Error("Invalid Slopalytics data");
   }
-  return md;
+  return snapshot;
 }
 
-const [deepsweResult, frontiercodeResult] = await Promise.all([
-  runBoard("deepswe", "deepswe_leaderboard.mjs"),
-  runBoard("frontiercode", "frontiercode_leaderboard.mjs"),
-]);
-const output = outputObject(deepsweResult, frontiercodeResult);
+async function load(fresh) {
+  let cached;
+  try {
+    cached = validate(JSON.parse(readFileSync(CACHE_FILE, "utf8")));
+  } catch { /* Missing or damaged cache. */ }
+  if (cached && !fresh && Date.now() - Date.parse(cached.fetched_at) < DAY) {
+    return { ...cached, fromCache: true };
+  }
 
-if (JSON_OUTPUT) console.log(JSON.stringify(output, null, 1));
-else console.log(markdown(output));
+  let snapshot;
+  try {
+    const html = await getText(SOURCE);
+    const asset = html.match(/<script\b[^>]*\bsrc=["'](\/assets\/index-[\w-]+\.js)["']/)?.[1];
+    if (!asset) throw new Error("Slopalytics chart module missing");
+    snapshot = validate(parseSnapshot(await getText(new URL(asset, SOURCE))));
+    if (cached && Date.parse(snapshot.source_at) < Date.parse(cached.source_at)) {
+      throw new Error("Slopalytics returned an older snapshot");
+    }
+  } catch (error) {
+    if (!cached) throw error;
+    console.error("Refresh failed, using cached data:", error.message);
+    return { ...cached, fromCache: true, refresh_error: error.message };
+  }
+  try {
+    mkdirSync(CACHE_DIR, { recursive: true });
+    const temp = CACHE_FILE + "." + process.pid;
+    writeFileSync(temp, JSON.stringify(snapshot));
+    renameSync(temp, CACHE_FILE);
+  } catch (error) {
+    console.error("Could not cache snapshot:", error.message);
+  }
+  return { ...snapshot, fromCache: false };
+}
 
-if (output.errors.length) process.exitCode = 1;
+function printComparison(result) {
+  const { source_at, fetched_at, stale, fromCache, formula, rows, unmatched } = result;
+  console.log(`Slopalytics · Artificial Analysis | source ${source_at} | fetched ${fetched_at} | cache=${fromCache} stale=${stale}`);
+  console.log("Coding score:", formula);
+  console.log("Model | Effort | Code | Intelligence | tok/s | $/code task | $/M in/out");
+  const fmt = (n, places) => n == null ? "—" : +n.toFixed(places);
+  for (const r of rows) {
+    console.log([r.model + (r.deprecated ? " (deprecated)" : ""), r.effort,
+      fmt(r.coding_score, 1), fmt(r.intelligence_index, 1), fmt(r.tokens_per_second, 1),
+      fmt(r.coding_usd_per_task, 3), [r.input_usd_per_million, r.output_usd_per_million].map(v => fmt(v, 5)).join("/")
+    ].join(" | "));
+  }
+  if (unmatched.length) console.log("Unmatched:", unmatched.join(", "));
+}
+
+try {
+  const { values } = parseArgs({ options: {
+    models: { type: "string", multiple: true }, effort: { type: "string", multiple: true },
+    fresh: { type: "boolean" }, json: { type: "boolean" }, help: { type: "boolean", short: "h" },
+  } });
+  if (values.help) {
+    console.log(HELP);
+  } else {
+    const patterns = listOptionValues(values.models);
+    const efforts = listOptionValues(values.effort);
+    if (!patterns.length || (values.effort && !efforts.length)) throw new Error(HELP);
+    const { models, ...meta } = await load(values.fresh);
+    const stale = Boolean(meta.refresh_error) || Date.now() - Date.parse(meta.source_at) >= 7 * DAY;
+    const result = { source: SOURCE, upstream: CREDIT, ...meta, stale, ...selectRows(models, patterns, efforts) };
+    if (values.json) console.log(JSON.stringify(result));
+    else printComparison(result);
+  }
+} catch (error) {
+  console.error("coding-benchmarks:", error.message);
+  process.exitCode = 1;
+}
