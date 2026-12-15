@@ -1,0 +1,4 @@
+interface:
+  display_name: "AGENTS.md"
+  short_description: "Create, update and audit AGENTS.md / CLAUDE.md."
+  default_prompt: "Use $agents-md to audit this repo's AGENTS.md and CLAUDE.md, remove stale or over-prescriptive rules, and keep AGENTS.md canonical."
