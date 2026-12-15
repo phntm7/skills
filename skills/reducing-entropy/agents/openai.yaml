@@ -1,0 +1,6 @@
+interface:
+  display_name: "Reducing Entropy"
+  short_description: "Bias a change toward the smallest total codebase."
+  default_prompt: "Use $reducing-entropy to find the smallest codebase that solves this and what we can delete."
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Humanizer"
+  short_description: "Make human-facing text clear, concise and free of AI tells."
+  default_prompt: "Use $humanizer to edit this text: remove AI-writing tells and needless words, keep the meaning and my voice."
+policy:
+  allow_implicit_invocation: false

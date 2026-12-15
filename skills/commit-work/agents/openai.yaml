@@ -1,0 +1,4 @@
+interface:
+  display_name: "Commit Work"
+  short_description: "Stage requested changes and write convention-following commits."
+  default_prompt: "Use $commit-work to commit the changes from this task, split into logical commits that follow the repo's message convention."
