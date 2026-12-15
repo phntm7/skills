@@ -3,8 +3,9 @@
 Round 1 (2026-08-04/05) covers Linkup, Parallel, Tavily.
 Round 2 (2026-08-18) adds TinyFish and Firecrawl and focuses on
 bot-protected sites — see "Round 2" below. Every result here is a dated
-single-run observation, not a standing capability claim; vendor docs were
-last re-checked 2026-09-03 against the sources at the end of this file.
+single-run observation, not a standing capability claim. Prices quoted
+here are as of the round; current prices (re-read 2026-12-15) live in the
+router and the engine adapters.
 
 ## Round 1: Linkup vs Parallel vs Tavily
 
