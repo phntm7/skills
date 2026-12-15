@@ -3,7 +3,7 @@
 Checked: 2026-10-27
 
 Use for `claude-opus-5-5` and Claude Code on Opus 5.5. For Fable, read
-[claude-fable-5-1.md](claude-fable-5-1.md).
+[claude-fable-5-2.md](claude-fable-5-2.md).
 
 ## Model Controls and Harness
 
