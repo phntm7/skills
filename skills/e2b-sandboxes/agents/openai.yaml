@@ -1,0 +1,4 @@
+interface:
+  display_name: "E2B Sandboxes"
+  short_description: "Run tasks and coding agents in E2B cloud sandboxes"
+  default_prompt: "Use $e2b-sandboxes to run this project's test suite in the cloud and report the result."

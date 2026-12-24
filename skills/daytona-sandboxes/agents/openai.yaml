@@ -1,0 +1,4 @@
+interface:
+  display_name: "Daytona Sandboxes"
+  short_description: "Run tasks and coding agents in Daytona cloud sandboxes"
+  default_prompt: "Use $daytona-sandboxes to run this project's test suite in the cloud and report the result."
