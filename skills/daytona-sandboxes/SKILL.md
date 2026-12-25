@@ -24,8 +24,9 @@ model usage is billed by the model provider or counted against the user's subscr
 - CLI: `brew install daytonaio/cli/daytona`. This skill needs version 2.x
   (`daytona --version`).
 - Auth: `DAYTONA_API_KEY` in the environment, from the Daytona dashboard. Check with
-  `daytona whoami`. Billing commands need `daytona login`.
-- `scripts/sbx.sh` wraps the steps below and needs `jq`. Run it from the project's git
+  `daytona whoami`. `daytona billing` and `daytona project budget`, reading included,
+  refuse an API key: the user must run `daytona login`.
+- `scripts/sbx.sh` wraps the steps below and needs `jq` and `perl`. Run it from the project's git
   repository. Its path is relative to this skill's directory.
 - The default image has Python, git and tmux, but no Node, Claude Code, Docker or
   browser. Build the bundled image once per organization:
@@ -73,8 +74,12 @@ sbx.sh down "$id"
 
 `wait` returns 124 while the job is still running (call it again) and 125 when the
 sandbox cannot be reached. A sandbox runs one `start` job at a time. For parallel work
-use one sandbox per job. If `up` or `run` is interrupted during creation, check the
-sandbox list: a new sandbox may be left over.
+use one sandbox per job.
+
+`sbx.sh collect "$id" out/` replaces the last steps: it waits, saves output and patch, and
+deletes the sandbox, or pauses it if the job failed. `sbx.sh ls` shows every sandbox and whether its job is done. For more
+than a few sandboxes, or a repository too big to upload each time, follow "Many agents"
+in `references/remote-agents.md`.
 
 ## Raw CLI
 
@@ -84,6 +89,7 @@ daytona sandbox exec <id> --cwd /root/work --env KEY=value --shell -- 'npm test'
 daytona sandbox cp report.csv <id>:/root/report.csv     # and back; -r for folders
 daytona sandbox pause|resume <id>
 daytona sandbox fork <id> --name attempt-2
+daytona image capture <id> --name my-project-1          # disk of a prepared sandbox as an image
 daytona sandbox list
 daytona sandbox delete <id> -y
 daytona docs --full                                     # full CLI manual
@@ -93,6 +99,7 @@ daytona docs --full                                     # full CLI manual
   through.
 - Without `--shell`, `exec` runs the words as one program: no pipes, `&&` or `~`.
 - `exec` stops waiting after 10 minutes unless you set `--timeout`.
+- Move large files with `cp`. Piping them into `exec` is several times slower.
 - `cp` needs absolute sandbox paths. `cp -r` also copies ignored files such as `.env`;
   `sbx.sh` does not.
 - Memory is in MiB. One Daytona core is usually two vCPUs, so `nproc` shows twice the
@@ -108,12 +115,16 @@ daytona docs --full                                     # full CLI manual
   `--lifecycle-timeout`, a wall-clock limit, as `sbx.sh` does.
 - Pause saves files and memory, and processes continue after resume. Unlike a delete,
   it still bills disk and saved memory.
+- **A sandbox with a volume cannot pause or fork.** It can only stop: files stay, running
+  processes end. `sbx.sh up --volume` therefore stops at the time limit, so set
+  `--timeout` well above the expected duration.
 - Starter plan: up to 100 concurrent sandboxes, up to 64 cores, 128 GiB RAM and 512 GiB
   disk each, 24 hours per session. An organization can have lower limits;
   `daytona org limits` shows the real values.
 - Compute: from about 0.071 USD per core-hour and 0.0113 USD per GiB-hour of RAM. Newer
   CPU types cost more. Persistent disk, images and volumes: about 0.000108 USD per
   GiB-hour. A sandbox pays for the larger of its guaranteed and used resources.
+  Twenty sandboxes with 2 cores and 16 GiB cost about 6.4 USD per hour, busy or idle.
 - The wallet is prepaid. To cap spending, keep automatic top-up off: when the balance
   reaches zero, the organization is suspended until it is funded.
   `daytona project budget set --monthly-usd <amount>` limits one project. When a budget
@@ -129,6 +140,7 @@ daytona docs --full                                     # full CLI manual
 
 ## Finish
 
-1. Copy out the patch, logs and files the user needs.
+1. Stop paying as soon as a job ends, not when the whole batch is done: a finished
+   sandbox costs as much as a working one. Copy out the patch, logs and files first.
 2. Delete the sandboxes you created, or tell the user which ones remain and why.
 3. Run `daytona sandbox list` to confirm. Leave sandboxes you did not create alone.

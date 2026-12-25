@@ -24,7 +24,7 @@ billed by the model provider or counted against the user's subscription.
 - CLI: `npm install -g @e2b/cli`, or `mise use -g npm:@e2b/cli`.
 - Auth: `E2B_API_KEY` in the environment, from the E2B console. Check with
   `e2b sandbox list`.
-- `scripts/sbx.sh` wraps the steps below. Run it from the project's git repository.
+- `scripts/sbx.sh` wraps the steps below and needs `jq`, `perl` and `curl`. Run it from the project's git repository.
   Its path is relative to this skill's directory.
 
 ## Choose a pattern
@@ -65,8 +65,15 @@ sbx.sh down "$id"
 
 `wait` returns 124 while the job is still running (call it again) and 125 when the
 sandbox cannot be reached. A sandbox runs one `start` job at a time. For parallel work
-use one sandbox per job. If `up` or `run` is interrupted during creation, check the
-sandbox list: a new sandbox may be left over.
+use one sandbox per job.
+
+`sbx.sh collect "$id" out/` replaces the last steps: it waits, saves output and patch, and
+deletes the sandbox, or pauses it if the job failed. `sbx.sh ls` shows every sandbox and whether its job is done. For more
+than a few sandboxes, or a repository too big to upload each time, follow "Many agents"
+in `references/remote-agents.md`.
+
+If `up` or `run` is interrupted during creation, check the sandbox list: a new sandbox
+may be left over.
 
 ## Raw CLI
 
@@ -84,7 +91,8 @@ e2b sandbox logs|metrics <id>
 - Add `</dev/null` to `exec` unless you pipe data in. With an open non-terminal stdin
   it waits forever.
 - `exec` output is decoded as text and corrupts binary files. Use `sbx.sh get`,
-  base64 or the SDK `files` API. Piping binary data in works.
+  base64 or the SDK `files` API. Piping binary data in works, but only at about 0.2 MB/s:
+  move large files with the SDK `files` API.
 - `create` without `--detach` opens a terminal and kills the sandbox on exit.
 - Pass variables on each `exec` with `-e`; `create` does not store them.
 - SDK `commands.run` stops after 60 s by default. Set `timeoutMs: 0` for long commands.
@@ -115,7 +123,8 @@ e2b sandbox logs|metrics <id>
 
 ## Finish
 
-1. Copy out the patch, logs and files the user needs.
+1. Stop paying as soon as a job ends, not when the whole batch is done: a finished
+   sandbox costs as much as a working one. Copy out the patch, logs and files first.
 2. Kill the sandboxes you created, or tell the user which paused ones remain and why.
 3. Run `e2b sandbox list -s running,paused` to confirm; the default hides paused ones. Never use `kill --all` on a shared account: it
    also removes sandboxes that belong to other work.

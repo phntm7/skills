@@ -86,24 +86,71 @@ brackets keep `pkill` from matching its own shell. For live output use
 ## Long runs
 
 `sbx.sh up` sets a wall-clock limit (`--timeout`, default 2h) after which the sandbox
-pauses with all files and processes. Set it above the expected duration. If it paused,
+pauses with all files and processes. With `--volume` it stops instead, which ends the
+agent's process. Set the limit above the expected duration. If it paused,
 run `daytona sandbox resume <id>` and continue polling. A model request in flight during
 a pause can fail; continue with `--resume`.
 
 ## Many agents
 
-- Give each agent its own sandbox and its own copy of the code. Agents that edit one
-  checkout overwrite each other.
-- For the same starting point, prepare one persistent sandbox (upload, install
-  dependencies) and fork it once per agent: `daytona sandbox fork <id> --name <name>`.
-  Forks are independent afterwards. A sandbox with a volume cannot be paused or forked.
-- Split the work by files or modules, or give all agents the same task and pick the
-  best result.
-- Collect with `sbx.sh diff "$id" > "$id.patch"`. Check each with
-  `git apply --check --3way`, apply them one by one, and run the tests locally after
-  each one.
-- If agents should push branches, pass a repository token limited to that repository.
-- Start with two or three agents. Raise the number when limits and cost look right.
+Give each agent its own sandbox and its own copy of the code. Agents that edit one
+checkout overwrite each other. Split the work by files or modules, or give all agents
+the same task and pick the best result. Start with two or three agents and raise the
+number when limits and cost look right.
 
-Read each patch before applying it. An agent's own report is not proof that its change
-works.
+1. **Prepare once.** Upload the repository, install dependencies, save the result as an
+   image. Do this before `sbx.sh env`: an image keeps every file on the disk, including
+   tokens.
+
+```bash
+prep=$(sbx.sh up --image agent-workspace)
+sbx.sh exec "$prep" 'npm ci'
+daytona image capture "$prep" --name my-project-1
+sbx.sh down "$prep"
+```
+
+2. **Start one sandbox per task.** `up` compares the files with the earlier upload in the
+   image and sends only the differences, so a large repository travels once. Uploaded
+   files that preparation changed go back to the local version.
+
+```bash
+runs=$(mktemp -d)      # new for each batch, outside the repository
+for t in tasks/*.md; do t=$(basename "$t" .md)
+  id=$(sbx.sh up --image my-project-1 --label run=refactor --name "refactor-$t" --timeout 4h) || continue
+  echo "$id" > "$runs/$t.id"
+  CLAUDE_CODE_OAUTH_TOKEN="$CLAUDE_CODE_OAUTH_TOKEN_SANDBOX" sbx.sh env "$id" CLAUDE_CODE_OAUTH_TOKEN
+  sbx.sh start "$id" 'IS_SANDBOX=1 claude --dangerously-skip-permissions -p --output-format json' "tasks/$t.md"
+done
+sbx.sh ls run=refactor          # state of every sandbox and its job
+```
+
+3. **Collect each agent as soon as it ends.** A sandbox bills at the same rate after its
+   agent has finished. `collect` waits, saves output and patch, then deletes the sandbox;
+   if the job failed, it pauses it for inspection instead
+   (with a volume it stops it). A paused or stopped sandbox still bills storage. Run one per agent:
+
+```bash
+for f in "$runs"/*.id; do d=${f%.id}
+  [ "$(cat "$d.rc" 2>/dev/null)" = 0 ] && continue
+  ( rc=0; sbx.sh collect "$(cat "$f")" "$d" 14400 || rc=$?; echo "$rc" > "$d.rc" ) &
+done; wait
+grep -v '^0$' "$runs"/*.rc     # agents that need attention
+sbx.sh ls                      # nothing should still be running
+```
+
+   Run the loop in the background; it ends when the last agent does. Codes: 124, still
+   working; 125, unreachable; 123, saved but the sandbox could not be shut down; anything
+   else is the agent's own exit code. For 124 and 125 run the loop again.
+
+   `collect` saves only the job's output and changes that git sees. If a task produces
+   ignored files such as build artifacts, use `wait`, `get` and `down` instead.
+
+4. **Merge.** Check each patch with `git apply --check --3way`, apply them one by one,
+   and run the tests locally after each one. Read a patch before applying it: an agent's
+   own report is not proof that its change works.
+
+To branch a live agent with its memory and processes, fork it instead:
+`daytona sandbox fork <id> --name <name>`, one fork per call. A sandbox with a volume
+cannot fork.
+
+If agents should push branches, pass a repository token limited to that repository.

@@ -9,6 +9,7 @@ packages, then:
 ```bash
 daytona image build agent-workspace --context <directory-with-Dockerfile>
 daytona image create my-tools --ref docker.io/library/python:3.13   # from a registry
+daytona image capture <sandbox-id> --name my-project-1              # from a prepared sandbox
 daytona image list
 daytona image delete <name> -y
 ```
@@ -17,6 +18,9 @@ To pick up new versions of the agents, build under a new name such as
 `agent-workspace-2`, or delete the old image first: a name cannot be reused for changed
 content. CPU and memory are set per sandbox, not
 per image.
+
+`capture` saves the disk only, including any token passed with `sbx.sh env`: capture
+before passing credentials. A named image is kept, and billed, until you delete it.
 
 ## Browser checks
 
@@ -75,9 +79,12 @@ specific to the task and delete only the secret you created.
 
 ```bash
 daytona volume create shared --type bucket
-daytona sandbox create --volume shared:/shared ...        # read and write
-daytona sandbox create --volume shared:/shared:ro ...     # read only
+sbx.sh up --volume shared:/shared ...        # read and write
+sbx.sh up --volume shared:/shared:ro ...     # read only
 ```
+
+A sandbox with a volume cannot pause or fork. Prepare and capture the image without the
+volume, then attach it to the sandboxes started from that image.
 
 A bucket volume is object storage behind a file system. Writes from one sandbox show up
 in the others, but `git clone` onto it fails with an I/O error, and databases do not

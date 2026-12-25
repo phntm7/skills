@@ -22,6 +22,10 @@ To add the project's runtime and system packages, edit a copy of the Dockerfile 
 separate directory and pass that directory as `--path`. Rebuild to pick up
 new versions of the agents.
 
+`e2b sandbox snapshot create -n <name> <id>` turns a prepared sandbox into a template
+without a Dockerfile. It keeps files, memory and processes, including any token you
+passed. Remove it with `e2b sandbox snapshot delete`.
+
 ## Browser checks
 
 There is no browser in the standard templates. Two options:
